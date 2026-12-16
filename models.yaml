@@ -1,0 +1,117 @@
+# Agentic Lab models: which model each part of the system uses, and how each provider is reached.
+#
+#   use        a "provider:model" per role. Change a line to switch models.
+#   providers  every provider in one shape. Add a provider by adding an entry.
+#
+# Secrets never go in this file. `api_key` names an environment variable with ${NAME}; put the key
+# in src/utils/.env (see .env.example) or export it. ${NAME:-default} supplies a default, which
+# also marks the key as optional (a local server needs none).
+#
+# Read by runtime/providers.py (MolAgent, its subagents, memory, the vision model of the skill
+# scripts). The `desk` role and the `desk` fields serve a web front end that is not in this package.
+
+use:
+  agent: local:qwen3.8-27b          # MolAgent; subagents inherit it unless
+                                    # their subagents/*.md file names a model
+  memory: local:qwen3.8-27b         # memory extraction and consolidation
+  desk: local:qwen3.8-27b           # the desk UI's default model
+  vision: local:qwen3.8-27b         # image understanding in skill scripts (describe_objects.py)
+  image: openai:gpt-image-1         # schematic generation (generate_figure); an OpenAI or Google
+                                    # image model, e.g. google:gemini-3-pro-image-preview
+
+# Reusable parameter sets, referenced below with *name.
+presets:
+  # Qwen3.8 model card: never greedy decoding.
+  qwen_no_think: &qwen_no_think
+    temperature: 0.7
+    top_p: 0.8
+    presence_penalty: 1.5
+    max_tokens: 16384
+    extra_body: {top_k: 20, chat_template_kwargs: {enable_thinking: false}}
+  qwen_think: &qwen_think
+    temperature: 1.0
+    top_p: 0.95
+    presence_penalty: 0.0
+    max_tokens: 32768
+    extra_body: {top_k: 20, chat_template_kwargs: {enable_thinking: true}}
+
+providers:
+  # Each provider:
+  #   type            openai_compatible | openai | anthropic | google
+  #   label           name shown in the desk UI
+  #   base_url        endpoint (openai_compatible; optional for the others)
+  #   api_key         ${ENV_VAR} that holds the key
+  #   context_window  tokens the server accepts (desk UI)
+  #   params          constructor parameters for every model of the provider
+  #   models          model id -> {params, served_as (id sent to the server), vision, desk,
+  #                   desk_reasoning (the desk's starting reasoning level for its default model),
+  #                   price (USD per million input and output tokens; for `python -m labtools usage`;
+  #                   list prices as of 2026-10, check them before relying on the cost)}
+  #   desk            extra fields for the desk UI's route (dsh llm-pi-ai), copied as is
+  # The first model listed is the provider's default.
+
+  local:                            # Qwen3.8-27B served by vLLM (INSTALL.md, serve_model.sh)
+    type: openai_compatible
+    label: Local Qwen3.8 (vLLM)
+    base_url: ${LOCAL_LLM_BASE_URL:-http://127.0.0.1:8000/v1}
+    api_key: ${LOCAL_LLM_API_KEY:-EMPTY}
+    context_window: 65536           # serve_model.sh MAX_LEN
+    params: {timeout: 600, max_retries: 1}
+    models:
+      qwen3.8-27b:
+        params: *qwen_no_think
+        vision: true
+        desk_reasoning: "off"       # the desk starts with thinking off; pick a level in the UI when needed
+        desk:
+          maxTokens: 16384          # output cap per reply in the desk (thinking counts toward it); with
+                                    # the 64K window, room must stay for the context (compaction at 60%)
+          reasoningEfforts: {"off": null, low: low, medium: medium, high: xhigh}
+      qwen3.8-27b-thinking:         # the same served model with thinking on (MolAgent only)
+        served_as: qwen3.8-27b
+        params: *qwen_think
+    desk:
+      compat:
+        supportsDeveloperRole: false            # Qwen's chat template has no `developer` role
+        maxTokensField: max_tokens
+        thinkingFormat: chat-template           # vLLM toggles Qwen thinking via chat_template_kwargs
+        chatTemplateKwargs:
+          enable_thinking: {$var: thinking.enabled}
+          reasoning_effort: {$var: thinking.effort, omitWhenOff: true}
+
+  openai:
+    type: openai
+    label: OpenAI
+    api_key: ${OPENAI_API_KEY}
+    params: {max_retries: 2}
+    models:
+      gpt-5.5: {price: {input: 5, output: 30}}
+      gpt-5.4-mini: {price: {input: 0.75, output: 4.5}}
+
+  anthropic:
+    type: anthropic
+    label: Anthropic
+    api_key: ${ANTHROPIC_API_KEY}
+    params: {max_tokens: 16384, max_retries: 2}
+    models:
+      claude-sonnet-5-5: {price: {input: 2, output: 10}}
+      claude-opus-5-5: {price: {input: 4, output: 20}}
+      claude-haiku-5-5: {price: {input: 0.1, output: 0.5}}
+
+  google:
+    type: google
+    label: Google Gemini
+    api_key: ${GOOGLE_API_KEY}
+    models:
+      gemini-3.5-flash: {price: {input: 1.5, output: 9}}
+      gemini-3.1-pro-preview: {price: {input: 2, output: 12}}
+
+  deepseek:
+    type: openai_compatible
+    label: DeepSeek
+    base_url: https://api.deepseek.com
+    api_key: ${DEEPSEEK_API_KEY}
+    params: {max_retries: 2}
+    models:
+      deepseek-v4-pro: {price: {input: 1.32, output: 3.96}}
+      deepseek-flash: {price: {input: 0.3, output: 1.2}}
+    desk: {catalog: true}           # the desk's model catalog already describes this route

@@ -1,0 +1,76 @@
+# The Python environment. uv keeps it: `uv sync` builds .venv from uv.lock, which pins every
+# package at versions tested together; `uv add` / `uv remove` change a dependency and update both
+# files. The lower bounds below are the versions the paper's results were produced with.
+[project]
+name = "agentic-lab"
+version = "0.1.0"
+description = "An evolvable digital-physical AI agent for cell and organoid work"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    # Agent runtime (MolAgent): deepagents on LangGraph
+    "deepagents>=0.7.32",
+    "langchain>=1.4.7",
+    "langchain-core>=1.7.3",
+    "langchain-openai>=1.7.3",            # local Qwen (vLLM), OpenAI and any OpenAI-compatible endpoint
+    "langchain-anthropic>=1.7.7",         # anthropic provider (pulled in by deepagents)
+    "langgraph>=1.2.18",
+    "langgraph-checkpoint-sqlite>=3.1.2",
+    "openai>=3.41.0",
+    "mcp>=2.3.0",                         # labtools MCP server (for any agent harness)
+    # Lab tools and skill scripts
+    "requests>=2.34.2",
+    "python-dotenv>=1.2.4",
+    "pyyaml>=6.0.3",
+    "pydantic>=2.14.2",
+    "numpy>=2.5.4",
+    "pandas>=3.1.0",
+    "openpyxl>=3.1.5",
+    "matplotlib>=3.11.2",
+    "scikit-image>=0.26.0",
+    "scikit-learn>=1.9.1",
+    "umap-learn>=0.5.12",
+    "tavily-python>=0.8.5",               # optional web search (TAVILY_API_KEY)
+    "zstandard>=0.25.0",                  # reads the desk's session logs (memory.consolidation)
+    "pypdf>=6.21.4",                      # read_document: PDF full text
+    "pillow>=13.0.0",
+]
+# Not installed; add when needed with `uv add <package>`:
+#   langchain-google-genai   the "google" chat provider
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ipykernel>=7.4.0",
+    "pip>=26.2.2",
+]
+# Organoid segmentation and language-grounded embeddings (skills/topics/organoid-morphometrics), and
+# segmentation by hand (skills/topics/manual-segmentation).
+# torch from PyPI is the CUDA build on Linux. Skip it with `uv sync --no-group morphometrics`.
+morphometrics = [
+    "cellpose>=4.2.1.1",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
+    "open-clip-torch>=3.3.0",
+    "anndata>=0.13.4",
+    "transformers>=5.22.1",
+    "segment-anything>=1.0",              # manual-segmentation: objects from clicks (cellpose pulls it in too)
+    "starlette>=1.10.0",                  # manual-segmentation: the labelling page
+    "uvicorn>=0.54.0",
+    "scanpy>=1.12.5",                     # concept-space: kNN graph, Leiden, UMAP (as the paper's analyses)
+    "igraph>=1.0.0",                      # concept-space: Leiden (scanpy's igraph flavour)
+    "pot>=0.9.7",                         # concept-space: optimal transport between steps
+]
+
+[tool.uv]
+package = false                          # src/ is on sys.path, not an installed package
+default-groups = ["dev", "morphometrics"]
+
+[tool.pytest.ini_options]
+# Tests import the app's modules the way the app imports them ("from labtools import ...",
+# not "from src.labtools import ..."). The root conftest.py puts src/ on sys.path.
+testpaths = ["tests"]
+# verify_bbox.py and smoke_ws_client.py are manual scripts, not pytest modules.
+python_files = ["test_*.py"]
+markers = [
+    "live: runs the agents on the local model server (AGENTIC_LAB_LIVE=1 to enable)",
+]
