@@ -1,4 +1,4 @@
-# Agentic Lab (reviewer package)
+# Agentic Lab
 
 Agentic Lab is an evolvable AI agent for cell and organoid research. This package is the
 minimal, runnable core of the system described in the manuscript:
